@@ -1,0 +1,296 @@
+import { ChangeDetectorRef, Component, computed, inject, signal } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import { bootstrapApplication } from '@angular/platform-browser';
+
+import { Insights, Food, api, shift } from './insights';
+import { Me } from './me';
+import { Gym } from './gym';
+import { Habits } from './habits';
+import { loadProfile, targets } from './goals';
+
+@Component({
+  selector: 'app-root',
+  imports: [DecimalPipe, Insights, Me, Gym, Habits],
+  template: `
+  <main>
+    @if (tab() === 'home') {
+      <header>MealLens @if (streak()) { <small>🔥 {{ streak() }} day streak</small> }</header>
+      <nav class="strip">@for (d of days; track d) {
+        <button [class.on]="d === day()" (click)="pick(d)">{{ weekday(d) }}<b>{{ d.slice(8) }}</b></button>
+      }</nav>
+      <section class="today">
+        <div>
+          <h1>{{ (goal() > shown() ? goal() - shown() : shown() - goal()) | number:'1.0-0' }}</h1>
+          <p>calories {{ shown() > goal() ? 'over' : 'left' }}</p>
+          <p class="muted">Goal {{ goal() }} kcal</p>
+          @if (!profile()) { <button (click)="show('me')">Set up my metrics</button> }
+        </div>
+        <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/>
+          <circle class="arc" cx="60" cy="60" r="52" pathLength="100" [style.opacity]="percent() ? 1 : 0" [style.stroke-dashoffset]="100 - percent()"/></svg>
+      </section>
+      <div class="tiles">@for (t of tiles(); track t.label) {
+        <div><b>{{ t.amount | number:'1.0-0' }}g</b><span>{{ t.label }} {{ t.state }}</span>
+          <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/>
+            <circle class="arc" cx="60" cy="60" r="52" pathLength="100" [style.stroke]="t.color" [style.opacity]="t.pct ? 1 : 0" [style.stroke-dashoffset]="100 - t.pct"/></svg></div>
+      }</div>
+      @if (recent().length) {
+        <h2>Log again</h2>
+        <div class="again">@for (m of recent(); track m.id) { <button (click)="logAgain(m)">+ {{ m.name }}</button> }</div>
+      }
+      <app-habits [day]="day()" [meals]="meals()" [goals]="goals()" (coconut)="logAgain(coconut)" />
+      <h2>Logged meals</h2>
+      <ul>
+        @for (m of meals(); track m.id) {
+          <li><span role="button" tabindex="0" (click)="edit(m)" (keyup.enter)="edit(m)">{{ m.name }}<small>P {{ m.protein | number:'1.0-0' }}g · C {{ m.carbs | number:'1.0-0' }}g · F {{ m.fat | number:'1.0-0' }}g</small></span><b>{{ m.calories | number:'1.0-0' }}</b><button (click)="remove(m)" aria-label="Delete meal">✕</button></li>
+        } @empty { <li>Nothing logged. Tap + to add a meal.</li> }
+      </ul>
+    }
+    @if (tab() === 'scan') {
+      <h2>Add a meal</h2>
+      <div class="row">
+        <input type="search" aria-label="Search foods" placeholder="Search packaged foods, press Enter" (keyup.enter)="search($any($event.target).value)">
+        <button (click)="edit(blank)">Manual</button>
+      </div>
+      @for (p of found(); track p.code) { <button (click)="found.set([]); find(p.code)">{{ p.product_name || p.code }}</button> }
+      @if (draft(); as d) {
+        <form class="card" (submit)="saveDraft($event)">
+          <h2>{{ d.id ? 'Edit meal' : 'New meal' }}</h2>
+          <label>Name <input name="name" required [value]="d.name"></label>
+          @for (k of fields; track k) { <label>{{ k }} <input [name]="k" type="number" min="0" step="any" [value]="d[k]"></label> }
+          <button class="add">Save</button>
+          <button type="button" (click)="draft.set(null)">Cancel</button>
+        </form>
+      }
+      <div class="modes">
+        <button [class.on]="mode() === 'food'" (click)="mode.set('food')">Food photo</button>
+        <button [class.on]="mode() === 'label'" (click)="mode.set('label')">Label</button>
+        <button [class.on]="mode() === 'barcode'" (click)="mode.set('barcode')">Barcode</button>
+      </div>
+      @if (mode() === 'barcode') { <input class="code" inputmode="numeric" aria-label="Barcode number" placeholder="Or type the barcode and press Enter" (keyup.enter)="find($any($event.target).value)"> }
+      <label class="lens" [class.busy]="busy()">
+        @if (photo()) { <img [src]="photo()" alt="Your meal"> } @else { <span>Take or choose a photo</span> }
+        <input type="file" accept="image/*" (change)="scan($event)" [disabled]="busy()">
+        <i></i>
+      </label>
+      @if (result(); as r) {
+        <section class="card">
+          <h2>{{ r.name }}</h2>
+          <p class="muted">{{ r.serving }} · confidence: {{ r.confidence }}</p>
+          <label>Portion {{ portion() }}×
+            <input type="range" min="0.25" max="3" step="0.25" [value]="portion()" (input)="portion.set(+$any($event.target).value)">
+          </label>
+          @for (m of macros(r); track m.label) {
+            <div class="bar">{{ m.label }} <b>{{ m.grams * portion() | number:'1.0-0' }} g</b><i [style.--c]="m.color" [style.width.%]="min(m.grams * portion())"></i></div>
+          }
+          <button class="add" (click)="save(r)">Add {{ r.calories * portion() | number:'1.0-0' }} kcal</button>
+        </section>
+      }
+    }
+    @if (tab() === 'me') { <app-me [day]="day()" (saved)="profile.set($event)" /> }
+    @if (tab() === 'gym') { <app-gym [day]="day()" /> }
+    @if (tab() === 'trends') { <app-insights [day]="day()" [goal]="goal()" [meals]="meals()" /> }
+    @if (error()) { <p role="alert">{{ error() }}</p> }
+    <nav class="tabs">
+      <button [class.on]="tab() === 'home'" (click)="show('home')">Home</button>
+      <button [class.on]="tab() === 'gym'" (click)="show('gym')">Gym</button>
+      <button class="plus" aria-label="Add a meal" (click)="show('scan')">+</button>
+      <button [class.on]="tab() === 'trends'" (click)="show('trends')">Trends</button>
+      <button [class.on]="tab() === 'me'" (click)="show('me')">Me</button>
+    </nav>
+  </main>`
+})
+class App {
+  profile = signal(loadProfile());
+  goals = computed(() => targets(this.profile()));
+  goal = computed(() => this.goals().calories);
+  today = new Date().toLocaleDateString('en-CA');
+  day = signal(this.today);
+  days = Array.from({ length: 7 }, (_, i) => shift(this.today, i - 6));
+  weekday = (d: string) => new Date(d + 'T12:00').toLocaleDateString('en', { weekday: 'narrow' });
+  pick(d: string) { this.day.set(d); this.load(); }
+  tiles = computed(() => ([['Protein', 'protein', '#d9534f'], ['Carbs', 'carbs', '#d99a2b'], ['Fat', 'fat', '#4a7dbd']] as const)
+    .map(([label, key, color]) => {
+      const target = this.goals()[key], eaten = this.meals().reduce((t, m) => t + m[key], 0);
+      return { label, color, amount: Math.abs(target - eaten), state: eaten > target ? 'over' : 'left', pct: Math.min(100, eaten / target * 100) };
+    }));
+  coconut: Food = { name: 'Coconut water (11 oz)', calories: 60, protein: 2, carbs: 12, fat: 0, sodium: 100, potassium: 650, calcium: 60, vitaminC: 5 };
+  mode = signal('food');
+  photo = signal('');
+  busy = signal(false);
+  error = signal('');
+  result = signal<Food | null>(null);
+  portion = signal(1);
+  meals = signal<Food[]>([]);
+  shown = signal(0);
+  total = computed(() => this.meals().reduce((s, m) => s + m.calories, 0));
+  percent = computed(() => Math.min(100, this.total() / this.goal() * 100));
+  private frame = 0;
+  private ref = inject(ChangeDetectorRef);
+  tabs = ['scan', 'log', 'trends'];
+  tab = signal('home');
+
+  show(tab: string) {
+    const change = () => { this.tab.set(tab); this.ref.detectChanges(); };
+    const doc = document as any;
+    doc.startViewTransition ? doc.startViewTransition(change) : change();
+  }
+
+  async lookup(code: string) {
+    this.result.set(await this.api('/api/barcode/' + encodeURIComponent(code.trim())));
+    this.portion.set(1);
+  }
+
+  find(code: string) {
+    return this.run(() => this.lookup(code));
+  }
+
+  constructor() { this.load(); }
+
+  min = (n: number) => Math.min(100, n);
+  macros = (r: Food) => [
+    { label: 'Protein', grams: r.protein, color: '#2f6b4f' },
+    { label: 'Carbs', grams: r.carbs, color: '#c98a1b' },
+    { label: 'Fat', grams: r.fat, color: '#b4533c' }];
+
+  private api = api;
+
+  private async run(work: () => Promise<void>) {
+    this.error.set('');
+    try { await work(); }
+    catch (e: any) { this.error.set(e?.detail || (this.mode() === 'barcode' ? 'No product found. Try a sharper photo or type the number.' : 'Request failed. Check that the API is running, then try again.')); }
+  }
+
+  load() {
+    return this.run(async () => {
+      this.meals.set(await this.api('/api/meals?date=' + this.day()));
+      this.recent.set(await this.api('/api/recent'));
+      this.streak.set(await this.api('/api/streak?today=' + this.today));
+      this.countUp();
+    });
+  }
+
+  private countUp() {
+    cancelAnimationFrame(this.frame);
+    const from = this.shown(), to = this.total(), start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.max(0, Math.min(1, (now - start) / 900));
+      this.shown.set(from + (to - from) * (1 - Math.pow(1 - t, 4)));
+      if (t < 1) this.frame = requestAnimationFrame(tick);
+    };
+    this.frame = requestAnimationFrame(tick);
+  }
+
+  async scan(e: Event) {
+    const input = e.target as HTMLInputElement, file = input.files?.[0];
+    if (!file) return;
+    input.value = '';
+    if (this.mode() !== 'barcode' && !localStorage.getItem('aiConsent')) {
+      if (!confirm('Your photo will be sent to a third-party AI service (Google or OpenAI) to estimate nutrition. Allow this?')) return;
+      localStorage.setItem('aiConsent', 'yes');
+    }
+    URL.revokeObjectURL(this.photo());
+    this.photo.set(URL.createObjectURL(file));
+    this.result.set(null);
+    this.busy.set(true);
+    const body = new FormData();
+    body.append('image', file);
+    await this.run(async () => {
+      if (this.mode() === 'barcode') {
+        const { BrowserMultiFormatReader } = await import('@zxing/browser');
+        const found = await new BrowserMultiFormatReader().decodeFromImageUrl(this.photo());
+        await this.lookup(found.getText());
+      } else {
+        this.result.set(await this.api('/api/analyze?mode=' + this.mode(), { method: 'POST', body }));
+        this.portion.set(1);
+      }
+    });
+    this.busy.set(false);
+  }
+
+  save(r: Food) {
+    const p = this.portion();
+    this.result.set(null);
+    return this.run(async () => {
+      await this.api('/api/meals', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: this.day(), name: r.name, ...this.scaled(r, p) }) });
+      this.burst();
+      this.show('home');
+      await this.load();
+    });
+  }
+
+  scaled(r: any, p: number) {
+    return Object.fromEntries(['calories', 'protein', 'carbs', 'fat', 'fiber', 'sodium', 'iron', 'calcium', 'vitaminC', 'potassium'].map(k => [k, (r[k] ?? 0) * p]));
+  }
+
+  go(n: number) {
+    this.day.set(shift(this.day(), n));
+    this.load();
+  }
+
+
+  tilt(e: PointerEvent, reset = false) {
+    const el = e.currentTarget as HTMLElement, b = el.getBoundingClientRect();
+    el.style.setProperty('--x', String(reset ? 0 : (e.clientX - b.left) / b.width - .5));
+    el.style.setProperty('--y', String(reset ? 0 : (e.clientY - b.top) / b.height - .5));
+  }
+
+  burst() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (let i = 0; i < 70; i++) {
+      const s = document.createElement('i'), a = Math.random() * Math.PI * 2, d = 80 + Math.random() * 240;
+      s.className = 'spark';
+      s.style.background = ['#c98a1b', '#2f6b4f', '#b4533c', '#7a8f5c'][i % 4];
+      document.body.append(s);
+      s.animate([{ transform: 'none' }, { transform: `translate(${Math.cos(a) * d}px, ${Math.sin(a) * d + 120}px) rotate(720deg) scale(0)` }],
+        { duration: 900 + Math.random() * 700, easing: 'cubic-bezier(.1,.8,.3,1)' }).onfinish = () => s.remove();
+    }
+  }
+
+  recent = signal<Food[]>([]);
+  streak = signal(0);
+  found = signal<any[]>([]);
+  draft = signal<Food | null>(null);
+  fields = ['calories', 'protein', 'carbs', 'fat'] as const;
+  blank: Food = { name: '', calories: 0, protein: 0, carbs: 0, fat: 0 };
+
+  private send(url: string, method: string, body: object) {
+    return this.api(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  }
+
+  edit(m: Food) {
+    this.draft.set(m);
+    this.show('scan');
+  }
+
+  search(q: string) {
+    return this.run(async () => this.found.set(await this.api('/api/search?q=' + encodeURIComponent(q))));
+  }
+
+  logAgain(m: Food) {
+    return this.run(async () => {
+      await this.send('/api/meals', 'POST', { ...m, id: 0, date: this.day() });
+      await this.load();
+    });
+  }
+
+  saveDraft(e: Event) {
+    e.preventDefault();
+    const d = this.draft()!, data = new FormData(e.target as HTMLFormElement);
+    const meal: any = { ...d, date: this.day(), name: data.get('name') };
+    for (const k of this.fields) meal[k] = +data.get(k)! || 0;
+    return this.run(async () => {
+      await this.send(d.id ? '/api/meals/' + d.id : '/api/meals', d.id ? 'PUT' : 'POST', meal);
+      this.draft.set(null);
+      await this.load();
+      this.show('home');
+    });
+  }
+
+
+  remove(m: Food) {
+    return this.run(async () => { await this.api('/api/meals/' + m.id, { method: 'DELETE' }); await this.load(); });
+  }
+}
+
+bootstrapApplication(App);

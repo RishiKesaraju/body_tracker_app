@@ -1,0 +1,14 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 9.0.x }
+      - run: dotnet test MealLens.Tests
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install && npx ng build
+        working-directory: web
