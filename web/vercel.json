@@ -1,0 +1,8 @@
+{
+  "buildCommand": "npx ng build",
+  "outputDirectory": "dist/browser",
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "https://YOUR-API.azurewebsites.net/api/$1" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

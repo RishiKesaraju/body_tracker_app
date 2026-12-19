@@ -1,0 +1,21 @@
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "MealLens_Dev#2026"
+    ports: ["1433:1433"]
+    volumes: ["sqldata:/var/opt/mssql"]
+  api:
+    build: { context: ., dockerfile: MealLens.Api/Dockerfile }
+    depends_on: [db]
+    restart: on-failure
+    environment:
+      ASPNETCORE_URLS: http://+:5080
+      SqlServer: "Server=db,1433;Database=MealLens;User Id=sa;Password=MealLens_Dev#2026;TrustServerCertificate=True"
+      OpenAI__Key: ${OPENAI_KEY:-}
+      OpenAI__Model: ${OPENAI_MODEL:-}
+    ports: ["5080:5080"]
+volumes:
+  sqldata: {}

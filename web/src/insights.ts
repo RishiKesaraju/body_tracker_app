@@ -1,11 +1,13 @@
-import { Component, OnChanges, computed, input, signal } from '@angular/core';
+import { Component, OnChanges, computed, input, output, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { loadProfile } from './goals';
 
 export interface Food { id?: number; name: string; serving?: string; confidence?: string; calories: number; protein: number; carbs: number; fat: number; fiber?: number; sodium?: number; iron?: number; calcium?: number; vitaminC?: number; potassium?: number; }
 
-export async function api(url: string, init?: RequestInit) {
-  const res = await fetch(url, init);
+export async function api(url: string, init: RequestInit = {}) {
+  const token = localStorage.getItem('token');
+  const res = await fetch(url, { ...init, headers: { ...(init.headers as object), ...(token ? { Authorization: 'Bearer ' + token } : {}) } });
+  if (res.status === 401 && !url.startsWith('/api/auth')) { localStorage.removeItem('token'); dispatchEvent(new Event('signedout')); }
   if (!res.ok) throw Object.assign(new Error(), { detail: (await res.json().catch(() => null))?.detail });
   return res.status === 204 ? null : res.json();
 }
@@ -30,6 +32,12 @@ export const shift = (day: string, n: number) => {
         @if (n.tip) { <small>{{ n.tip }}</small> }
       </div>
     }
+    <form class="supp" (submit)="addSupp($event)">
+      <h2>Add nutrients manually</h2>
+      <label>Name <input name="name" value="Supplement"></label>
+      @for (f of fields; track f[0]) { <label>{{ f[1] }} <input [name]="f[0]" type="number" min="0" step="any"></label> }
+      <button class="add">Add to today</button>
+    </form>
     <p class="muted">Estimates from your logged food. Food first: a gap on one day doesn't mean you need a supplement.</p>
   </section>`
 })
@@ -37,6 +45,8 @@ export class Insights implements OnChanges {
   day = input.required<string>();
   goal = input.required<number>();
   meals = input.required<Food[]>();
+  added = output<void>();
+  fields = [['fiber', 'Fiber (g)'], ['potassium', 'Potassium (mg)'], ['calcium', 'Calcium (mg)'], ['iron', 'Iron (mg)'], ['vitaminC', 'Vitamin C (mg)'], ['sodium', 'Sodium (mg)']];
   stats = signal<{ date: string; calories: number }[]>([]);
 
   week = computed(() => {
@@ -62,6 +72,16 @@ export class Insights implements OnChanges {
       color: (limit ? ratio > 1 : ratio < .5) ? '#d9534f' : !limit && ratio < .9 ? '#d99a2b' : '#2e8b57',
       tip: !limit && ratio < .9 ? 'Try ' + foods : '' };
   }));
+
+  async addSupp(e: Event) {
+    e.preventDefault();
+    const form = e.target as HTMLFormElement, f = new FormData(form);
+    const body: any = { date: this.day(), name: f.get('name') || 'Supplement', calories: 0, protein: 0, carbs: 0, fat: 0 };
+    for (const [k] of this.fields) body[k] = +f.get(k)! || 0;
+    await post('/api/meals', body);
+    form.reset();
+    this.added.emit();
+  }
 
   ngOnChanges() { api('/api/stats?end=' + this.day()).then(s => this.stats.set(s)).catch(() => {}); }
 }

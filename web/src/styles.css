@@ -60,3 +60,12 @@ app-gym,app-habits{display:grid;gap:16px}
 .trend{display:flex;align-items:flex-end;gap:5px;height:56px;margin:6px 0}
 .trend i{flex:1;background:#141414;border-radius:5px;animation:pop .8s;transform-origin:bottom}
 .tabs button{padding:10px 11px}.tabs .plus{padding:0}
+.auth{padding-top:12vh}.out{float:right;padding:6px 12px;font-size:13px}.supp{display:grid;gap:10px;margin-top:8px}
+.cal-head{display:flex;justify-content:space-between;align-items:center}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center}.dow{font-size:12px;color:#77776f}
+.day{aspect-ratio:1;padding:0;border-radius:14px;display:grid;place-items:center;align-content:center;gap:2px;line-height:1;font-size:14px;background:transparent;border:1px solid transparent}
+.day i{font-style:normal;font-size:11px;min-height:11px}.day.gym{background:#141414;color:#fff;animation:pop .5s cubic-bezier(.2,1.6,.4,1) backwards}.day.today{border-color:#141414}
+app-calendar{display:grid}
+.rx{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.bump{display:flex;gap:6px}.bump button{padding:6px 12px}
+.danger{color:#b4533c;border-color:#b4533c55;justify-self:start}
+.hit{display:grid;text-align:left;border-radius:16px;gap:2px}.hit small{color:#77776f}

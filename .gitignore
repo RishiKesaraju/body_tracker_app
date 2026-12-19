@@ -5,3 +5,6 @@ dist/
 .angular/
 *.db
 .vs/
+
+.env
+appsettings.Production.json

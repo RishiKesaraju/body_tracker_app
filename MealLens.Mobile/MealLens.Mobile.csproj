@@ -6,5 +6,5 @@
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion><ApplicationVersion>1</ApplicationVersion>
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
   </PropertyGroup>
-  <ItemGroup><PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" /></ItemGroup>
+  <ItemGroup><MauiFont Include="Resources/Fonts/*" /><PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" /></ItemGroup>
 </Project>

@@ -2,19 +2,32 @@ import { ChangeDetectorRef, Component, computed, inject, signal } from '@angular
 import { DecimalPipe } from '@angular/common';
 import { bootstrapApplication } from '@angular/platform-browser';
 
-import { Insights, Food, api, shift } from './insights';
+import { Insights, Food, api, post, shift } from './insights';
 import { Me } from './me';
 import { Gym } from './gym';
+import { Calendar } from './calendar';
 import { Habits } from './habits';
 import { loadProfile, targets } from './goals';
 
 @Component({
   selector: 'app-root',
-  imports: [DecimalPipe, Insights, Me, Gym, Habits],
+  imports: [DecimalPipe, Insights, Me, Gym, Habits, Calendar],
   template: `
+  @if (!signedIn()) {
+    <main class="auth"><header>MealLens</header>
+      <form class="card" (submit)="authenticate($event)">
+        <h2>{{ authMode() === 'login' ? 'Sign in' : 'Create account' }}</h2>
+        <label>Email <input name="email" type="email" autocomplete="email" required></label>
+        <label>Password <input name="password" type="password" minlength="8" autocomplete="current-password" required></label>
+        <button class="add">{{ authMode() === 'login' ? 'Sign in' : 'Create account' }}</button>
+        <button type="button" (click)="authMode.set(authMode() === 'login' ? 'register' : 'login')">{{ authMode() === 'login' ? 'New here? Create an account' : 'Have an account? Sign in' }}</button>
+      </form>
+      @if (error()) { <p role="alert">{{ error() }}</p> }
+    </main>
+  } @else {
   <main>
     @if (tab() === 'home') {
-      <header>MealLens @if (streak()) { <small>🔥 {{ streak() }} day streak</small> }</header>
+      <header>MealLens @if (streak()) { <small>🔥 {{ streak() }} day streak</small> } <button class="out" (click)="signOut()">Sign out</button></header>
       <nav class="strip">@for (d of days; track d) {
         <button [class.on]="d === day()" (click)="pick(d)">{{ weekday(d) }}<b>{{ d.slice(8) }}</b></button>
       }</nav>
@@ -48,10 +61,10 @@ import { loadProfile, targets } from './goals';
     @if (tab() === 'scan') {
       <h2>Add a meal</h2>
       <div class="row">
-        <input type="search" aria-label="Search foods" placeholder="Search packaged foods, press Enter" (keyup.enter)="search($any($event.target).value)">
+        <input type="search" aria-label="Search foods" placeholder="Search any food: banana, chicken breast, Big Mac..." (input)="typing($any($event.target).value)" (keyup.enter)="search($any($event.target).value)">
         <button (click)="edit(blank)">Manual</button>
       </div>
-      @for (p of found(); track p.code) { <button (click)="found.set([]); find(p.code)">{{ p.product_name || p.code }}</button> }
+      @for (p of found(); track $index) { <button class="hit" (click)="pickFood(p)"><b>{{ p.name }}</b><small>{{ p.serving }} · {{ p.calories | number:'1.0-0' }} kcal · P {{ p.protein | number:'1.0-0' }} C {{ p.carbs | number:'1.0-0' }} F {{ p.fat | number:'1.0-0' }}</small></button> }
       @if (draft(); as d) {
         <form class="card" (submit)="saveDraft($event)">
           <h2>{{ d.id ? 'Edit meal' : 'New meal' }}</h2>
@@ -87,17 +100,20 @@ import { loadProfile, targets } from './goals';
       }
     }
     @if (tab() === 'me') { <app-me [day]="day()" (saved)="profile.set($event)" /> }
+    @if (tab() === 'calendar') { <app-calendar (pick)="openDay($event)" /> }
     @if (tab() === 'gym') { <app-gym [day]="day()" /> }
-    @if (tab() === 'trends') { <app-insights [day]="day()" [goal]="goal()" [meals]="meals()" /> }
+    @if (tab() === 'trends') { <app-insights [day]="day()" [goal]="goal()" [meals]="meals()" (added)="load()" /> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
     <nav class="tabs">
       <button [class.on]="tab() === 'home'" (click)="show('home')">Home</button>
       <button [class.on]="tab() === 'gym'" (click)="show('gym')">Gym</button>
+      <button [class.on]="tab() === 'calendar'" (click)="show('calendar')">Calendar</button>
       <button class="plus" aria-label="Add a meal" (click)="show('scan')">+</button>
       <button [class.on]="tab() === 'trends'" (click)="show('trends')">Trends</button>
       <button [class.on]="tab() === 'me'" (click)="show('me')">Me</button>
     </nav>
-  </main>`
+  </main>
+  }`
 })
 class App {
   profile = signal(loadProfile());
@@ -130,7 +146,7 @@ class App {
   tab = signal('home');
 
   show(tab: string) {
-    const change = () => { this.tab.set(tab); this.ref.detectChanges(); };
+    const change = () => { this.error.set(''); this.tab.set(tab); this.ref.detectChanges(); };
     const doc = document as any;
     doc.startViewTransition ? doc.startViewTransition(change) : change();
   }
@@ -144,7 +160,30 @@ class App {
     return this.run(() => this.lookup(code));
   }
 
-  constructor() { this.load(); }
+  signedIn = signal(!!localStorage.getItem('token'));
+  authMode = signal('login');
+
+  constructor() {
+    addEventListener('signedout', () => this.signedIn.set(false));
+    if (this.signedIn()) this.load();
+  }
+
+  async authenticate(e: Event) {
+    e.preventDefault();
+    const f = new FormData(e.target as HTMLFormElement);
+    try {
+      const r = await post('/api/auth/' + (this.authMode() === 'login' ? 'login' : 'register'), { email: f.get('email'), password: f.get('password') });
+      localStorage.setItem('token', r.token);
+      this.error.set('');
+      this.signedIn.set(true);
+      this.load();
+    } catch (err: any) { this.error.set(err?.detail || 'Could not sign in. Is the API running?'); }
+  }
+
+  signOut() {
+    localStorage.removeItem('token');
+    this.signedIn.set(false);
+  }
 
   min = (n: number) => Math.min(100, n);
   macros = (r: Food) => [
@@ -264,7 +303,23 @@ class App {
   }
 
   search(q: string) {
-    return this.run(async () => this.found.set(await this.api('/api/search?q=' + encodeURIComponent(q))));
+    q = q.trim();
+    if (/^\d{8,14}$/.test(q)) return this.find(q);
+    return this.run(async () => this.found.set(await this.api('/api/foods?q=' + encodeURIComponent(q))));
+  }
+
+  private timer = 0;
+
+  typing(q: string) {
+    clearTimeout(this.timer);
+    if (q.trim().length < 2) { this.found.set([]); return; }
+    this.timer = window.setTimeout(() => this.search(q), 350);
+  }
+
+  pickFood(p: Food) {
+    this.found.set([]);
+    this.result.set(p);
+    this.portion.set(1);
   }
 
   logAgain(m: Food) {
@@ -287,6 +342,12 @@ class App {
     });
   }
 
+
+  openDay(d: string) {
+    this.day.set(d);
+    this.load();
+    this.show('gym');
+  }
 
   remove(m: Food) {
     return this.run(async () => { await this.api('/api/meals/' + m.id, { method: 'DELETE' }); await this.load(); });
