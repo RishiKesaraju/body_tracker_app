@@ -46,6 +46,10 @@ import { loadProfile, targets } from './goals';
           <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/>
             <circle class="arc" cx="60" cy="60" r="52" pathLength="100" [style.stroke]="t.color" [style.opacity]="t.pct ? 1 : 0" [style.stroke-dashoffset]="100 - t.pct"/></svg></div>
       }</div>
+      @if (myFoods().length) {
+        <h2>My foods</h2>
+        <div class="again">@for (f of myFoods(); track f.id) { <button (click)="addMyFood(f)">+ {{ f.name }}</button> }</div>
+      }
       @if (recent().length) {
         <h2>Log again</h2>
         <div class="again">@for (m of recent(); track m.id) { <button (click)="logAgain(m)">+ {{ m.name }}</button> }</div>
@@ -59,6 +63,13 @@ import { loadProfile, targets } from './goals';
       </ul>
     }
     @if (tab() === 'scan') {
+      <h2>My foods</h2>
+      <div class="foods">
+        @for (f of myFoods(); track f.id) {
+          <span class="food"><button (click)="addMyFood(f)"><b>{{ f.name }}</b><small>{{ f.calories | number:'1.0-0' }} kcal · P {{ f.protein | number:'1.0-0' }} C {{ f.carbs | number:'1.0-0' }} F {{ f.fat | number:'1.0-0' }}</small></button><button class="x" (click)="removeMyFood(f)" aria-label="Delete saved food">✕</button></span>
+        } @empty { <p class="muted">Nothing saved yet. Save a food below, then add it with one tap.</p> }
+      </div>
+      @if (toast()) { <p class="toast">{{ toast() }}</p> }
       <h2>Add a meal</h2>
       <div class="row">
         <input type="search" aria-label="Search foods" placeholder="Search any food: banana, chicken breast, Big Mac..." (input)="typing($any($event.target).value)" (keyup.enter)="search($any($event.target).value)">
@@ -66,11 +77,12 @@ import { loadProfile, targets } from './goals';
       </div>
       @for (p of found(); track $index) { <button class="hit" (click)="pickFood(p)"><b>{{ p.name }}</b><small>{{ p.serving }} · {{ p.calories | number:'1.0-0' }} kcal · P {{ p.protein | number:'1.0-0' }} C {{ p.carbs | number:'1.0-0' }} F {{ p.fat | number:'1.0-0' }}</small></button> }
       @if (draft(); as d) {
-        <form class="card" (submit)="saveDraft($event)">
+        <form #mf class="card" (submit)="saveDraft($event)">
           <h2>{{ d.id ? 'Edit meal' : 'New meal' }}</h2>
           <label>Name <input name="name" required [value]="d.name"></label>
-          @for (k of fields; track k) { <label>{{ k }} <input [name]="k" type="number" min="0" step="any" [value]="d[k]"></label> }
-          <button class="add">Save</button>
+          @for (k of fields; track k) { <label>{{ labels[k] }} <input [name]="k" type="number" min="0" step="any" [value]="d[k]"></label> }
+          <button class="add">{{ d.id ? 'Save changes' : 'Add to today' }}</button>
+          <button type="button" (click)="saveDraftFood(mf)">Save to My foods</button>
           <button type="button" (click)="draft.set(null)">Cancel</button>
         </form>
       }
@@ -96,6 +108,7 @@ import { loadProfile, targets } from './goals';
             <div class="bar">{{ m.label }} <b>{{ m.grams * portion() | number:'1.0-0' }} g</b><i [style.--c]="m.color" [style.width.%]="min(m.grams * portion())"></i></div>
           }
           <button class="add" (click)="save(r)">Add {{ r.calories * portion() | number:'1.0-0' }} kcal</button>
+          <button type="button" (click)="saveFood(r)">Save to My foods</button>
         </section>
       }
     }
@@ -203,6 +216,7 @@ class App {
     return this.run(async () => {
       this.meals.set(await this.api('/api/meals?date=' + this.day()));
       this.recent.set(await this.api('/api/recent'));
+      this.myFoods.set(await this.api('/api/myfoods'));
       this.streak.set(await this.api('/api/streak?today=' + this.today));
       this.countUp();
     });
@@ -290,7 +304,10 @@ class App {
   streak = signal(0);
   found = signal<any[]>([]);
   draft = signal<Food | null>(null);
-  fields = ['calories', 'protein', 'carbs', 'fat'] as const;
+  fields = ['calories', 'protein', 'carbs', 'fat', 'fiber', 'sodium', 'potassium', 'calcium', 'iron', 'vitaminC'] as const;
+  labels: Record<string, string> = { calories: 'Calories', protein: 'Protein (g)', carbs: 'Carbs (g)', fat: 'Fat (g)', fiber: 'Fiber (g)', sodium: 'Sodium (mg)', potassium: 'Potassium (mg)', calcium: 'Calcium (mg)', iron: 'Iron (mg)', vitaminC: 'Vitamin C (mg)' };
+  myFoods = signal<any[]>([]);
+  toast = signal('');
   blank: Food = { name: '', calories: 0, protein: 0, carbs: 0, fat: 0 };
 
   private send(url: string, method: string, body: object) {
@@ -347,6 +364,47 @@ class App {
     this.day.set(d);
     this.load();
     this.show('gym');
+  }
+
+  private say(text: string) {
+    this.toast.set(text);
+    setTimeout(() => this.toast.set(''), 3000);
+  }
+
+  addMyFood(f: any) {
+    return this.run(async () => {
+      await post(`/api/myfoods/${f.id}/add?date=${this.day()}`);
+      this.burst();
+      await this.load();
+      this.say(`Added ${f.name} (+${Math.round(f.calories)} kcal)`);
+    });
+  }
+
+  removeMyFood(f: any) {
+    return this.run(async () => {
+      await this.api('/api/myfoods/' + f.id, { method: 'DELETE' });
+      await this.load();
+    });
+  }
+
+  saveFood(r: Food) {
+    return this.run(async () => {
+      await post('/api/myfoods', { name: r.name, ...this.scaled(r, this.portion()) });
+      await this.load();
+      this.say(`Saved ${r.name} to My foods`);
+    });
+  }
+
+  saveDraftFood(form: HTMLFormElement) {
+    const data = new FormData(form), name = String(data.get('name') ?? '').trim();
+    if (!name) { this.say('Add a name first.'); return; }
+    const food: any = { name };
+    for (const k of this.fields) food[k] = +data.get(k)! || 0;
+    return this.run(async () => {
+      await post('/api/myfoods', food);
+      await this.load();
+      this.say(`Saved ${name} to My foods`);
+    });
   }
 
   remove(m: Food) {

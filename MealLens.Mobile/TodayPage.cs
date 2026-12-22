@@ -38,6 +38,7 @@ public class TodayPage : ContentView, IShown
     readonly Label[] tileAmount = new Label[3], tileLabel = new Label[3], checkDetail = new Label[4], checkMark = new Label[4];
     readonly Border[] checkDot = new Border[4];
     readonly VerticalStackLayout list = new() { Spacing = 8 };
+    readonly VerticalStackLayout myFoods = new() { Spacing = 8 };
 
     public TodayPage()
     {
@@ -80,7 +81,7 @@ public class TodayPage : ContentView, IShown
             Content = new VerticalStackLayout
             {
                 Padding = new Thickness(20, 20, 20, 110), Spacing = 14,
-                Children = { new HorizontalStackLayout { Spacing = 12, Children = { Ui.Title("MealLens"), streak } }, strip, Ui.Card(top), tiles, Ui.Card(checks), Ui.Heading("Logged meals (tap to delete)"), list }
+                Children = { new HorizontalStackLayout { Spacing = 12, Children = { Ui.Title("MealLens"), streak } }, strip, Ui.Card(top), tiles, Ui.Card(checks), myFoods, Ui.Heading("Logged meals (tap to delete)"), list }
             }
         };
     }
@@ -111,6 +112,19 @@ public class TodayPage : ContentView, IShown
         {
             BuildStrip();
             var meals = await Api.MealsAsync();
+            var saved = await Api.MyFoodsAsync();
+            myFoods.Children.Clear();
+            if (saved.Count > 0)
+            {
+                myFoods.Add(Ui.Heading("My foods (tap to add)"));
+                var wrap = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+                foreach (var item in saved)
+                {
+                    var food = item;
+                    wrap.Add(Margin(Ui.Pill($"+ {food.Name} · {food.Calories:N0}", async () => { await Api.AddMyFoodAsync(food.Id); HapticFeedback.Default.Perform(HapticFeedbackType.Click); await RefreshAsync(); })));
+                }
+                myFoods.Add(wrap);
+            }
             var t = Goals.For(Goals.Load());
             var oz = await Api.LogAsync("oz");
             var rested = await Api.LogAsync("rest") > 0;

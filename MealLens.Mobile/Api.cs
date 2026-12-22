@@ -11,6 +11,7 @@ public record Log(string Date, string Kind, double Value);
 public record Lift(int Id, string Date, string Split, string Exercise, double Weight, int Sets, int Reps);
 public record Stat(string Date, double Calories);
 public record Found(string Code, [property: JsonPropertyName("product_name")] string? Name);
+public record SavedFood(int Id, string Name, double Calories, double Protein, double Carbs, double Fat);
 public record Routine(int Id, string Split, string Exercise, double Weight, int Sets, int Reps);
 public record Meal(int Id, string Name, double Calories, double Protein, double Carbs, double Fat, double Fiber, double Sodium, double Iron, double Calcium, double VitaminC, double Potassium);
 
@@ -62,6 +63,10 @@ public static class Api
 
     public static async Task<List<Estimate>> FoodsAsync(string q) => await Http.GetFromJsonAsync<List<Estimate>>($"/api/foods?q={Uri.EscapeDataString(q)}") ?? new();
     public static Task DeleteAccountAsync() => Http.DeleteAsync("/api/account");
+    public static async Task<List<SavedFood>> MyFoodsAsync() => await Http.GetFromJsonAsync<List<SavedFood>>("/api/myfoods") ?? new();
+    public static Task AddMyFoodAsync(int id) => Http.PostAsync($"/api/myfoods/{id}/add?date={Day}", null);
+    public static Task DeleteMyFoodAsync(int id) => Http.DeleteAsync($"/api/myfoods/{id}");
+    public static Task SaveMyFoodAsync(object food) => Http.PostAsJsonAsync("/api/myfoods", food);
     public static async Task<List<Routine>> RoutinesAsync() => await Http.GetFromJsonAsync<List<Routine>>("/api/routines") ?? new();
     public static Task AddRoutineAsync(object r) => Http.PostAsJsonAsync("/api/routines", r);
     public static Task BumpRoutineAsync(Routine r, double lb) => Http.PutAsJsonAsync($"/api/routines/{r.Id}", new { r.Id, r.Split, r.Exercise, weight = r.Weight + lb, r.Sets, r.Reps });

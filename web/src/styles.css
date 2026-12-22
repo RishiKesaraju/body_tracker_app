@@ -69,3 +69,4 @@ app-calendar{display:grid}
 .rx{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.bump{display:flex;gap:6px}.bump button{padding:6px 12px}
 .danger{color:#b4533c;border-color:#b4533c55;justify-self:start}
 .hit{display:grid;text-align:left;border-radius:16px;gap:2px}.hit small{color:#77776f}
+.foods{display:flex;flex-wrap:wrap;gap:8px}.food{display:inline-flex}.food button:first-child{border-radius:99px 0 0 99px;text-align:left;display:grid}.food .x{border-radius:0 99px 99px 0;padding:10px 12px}.food small{color:#77776f;font-weight:400}.toast{padding:12px 16px;border-radius:16px;background:#e9f6ee;color:#1d5d3a}

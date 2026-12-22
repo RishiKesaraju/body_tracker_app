@@ -84,6 +84,18 @@ CREATE TABLE dbo.Routines (      -- saved exercises per split; Weight is in poun
 );
 GO
 
+IF OBJECT_ID(N'dbo.SavedFoods', N'U') IS NULL
+CREATE TABLE dbo.SavedFoods (    -- "My foods": saved foods and drinks you can add with one tap
+    Id     int IDENTITY(1,1) NOT NULL CONSTRAINT PK_SavedFoods PRIMARY KEY,
+    UserId int NOT NULL CONSTRAINT FK_SavedFoods_Users REFERENCES dbo.Users(Id) ON DELETE CASCADE,
+    Name   nvarchar(200) NOT NULL,
+    Calories float NOT NULL DEFAULT 0, Protein float NOT NULL DEFAULT 0, Carbs float NOT NULL DEFAULT 0, Fat float NOT NULL DEFAULT 0,
+    Fiber float NOT NULL DEFAULT 0, Sodium float NOT NULL DEFAULT 0, Iron float NOT NULL DEFAULT 0, Calcium float NOT NULL DEFAULT 0,
+    VitaminC float NOT NULL DEFAULT 0, Potassium float NOT NULL DEFAULT 0,
+    INDEX IX_SavedFoods_User (UserId)
+);
+GO
+
 -- Handy checks (run after you have used the app):
 -- SELECT u.Email, COUNT(m.Id) AS Meals FROM dbo.Users u LEFT JOIN dbo.Meals m ON m.UserId = u.Id GROUP BY u.Email;
 -- SELECT TOP 20 * FROM dbo.Lifts ORDER BY [Date] DESC;

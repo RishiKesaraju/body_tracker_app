@@ -40,6 +40,7 @@ using (var scope = app.Services.CreateScope())
     database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS Lifts (Id INTEGER PRIMARY KEY AUTOINCREMENT, Date TEXT NOT NULL, Split TEXT NOT NULL, Exercise TEXT NOT NULL, Weight REAL NOT NULL, Sets INTEGER NOT NULL, Reps INTEGER NOT NULL)");
     if (database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM pragma_table_info('Meals') WHERE name = 'Potassium'").AsEnumerable().First() == 0)
         database.ExecuteSqlRaw("ALTER TABLE Meals ADD COLUMN Potassium REAL NOT NULL DEFAULT 0");
+    database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS SavedFoods (Id INTEGER PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, Name TEXT NOT NULL, Calories REAL NOT NULL, Protein REAL NOT NULL, Carbs REAL NOT NULL, Fat REAL NOT NULL, Fiber REAL NOT NULL, Sodium REAL NOT NULL, Iron REAL NOT NULL, Calcium REAL NOT NULL, VitaminC REAL NOT NULL, Potassium REAL NOT NULL)");
     database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS Routines (Id INTEGER PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, Split TEXT NOT NULL, Exercise TEXT NOT NULL, Weight REAL NOT NULL, Sets INTEGER NOT NULL, Reps INTEGER NOT NULL)");
     database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS Users (Id INTEGER PRIMARY KEY AUTOINCREMENT, Email TEXT NOT NULL, PasswordHash TEXT NOT NULL, Salt TEXT NOT NULL)");
     database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS Sessions (Id INTEGER PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, TokenHash TEXT NOT NULL, Expires TEXT NOT NULL)");
@@ -321,8 +322,27 @@ app.MapDelete("/api/account", async (Db db, CurrentUser me) =>
     await db.Lifts.ExecuteDeleteAsync();
     await db.Supplements.ExecuteDeleteAsync();
     await db.Routines.ExecuteDeleteAsync();
+    await db.SavedFoods.ExecuteDeleteAsync();
     await db.Sessions.Where(s => s.UserId == me.Id).ExecuteDeleteAsync();
     await db.Users.Where(u => u.Id == me.Id).ExecuteDeleteAsync();
+    return Results.NoContent();
+});
+app.MapGet("/api/myfoods", (Db db) => db.SavedFoods.OrderBy(f => f.Name).ToListAsync());
+app.MapPost("/api/myfoods", async (SavedFood f, Db db) =>
+{
+    if (string.IsNullOrWhiteSpace(f.Name)) return Results.Problem("Give the food a name.", statusCode: 400);
+    f.Id = 0;
+    db.SavedFoods.Add(f);
+    await db.SaveChangesAsync();
+    return Results.Ok(f);
+});
+app.MapDelete("/api/myfoods/{id:int}", async (int id, Db db) => { await db.SavedFoods.Where(f => f.Id == id).ExecuteDeleteAsync(); return Results.NoContent(); });
+app.MapPost("/api/myfoods/{id:int}/add", async (int id, DateOnly date, Db db) =>
+{
+    var f = await db.SavedFoods.FirstOrDefaultAsync(x => x.Id == id);
+    if (f is null) return Results.NotFound();
+    db.Meals.Add(new Meal { Date = date, Name = f.Name, Calories = f.Calories, Protein = f.Protein, Carbs = f.Carbs, Fat = f.Fat, Fiber = f.Fiber, Sodium = f.Sodium, Iron = f.Iron, Calcium = f.Calcium, VitaminC = f.VitaminC, Potassium = f.Potassium });
+    await db.SaveChangesAsync();
     return Results.NoContent();
 });
 app.MapGet("/api/gymdays", (Db db) => db.Lifts.Select(l => l.Date).Distinct().OrderBy(d => d).ToListAsync());
@@ -379,12 +399,14 @@ class Db(DbContextOptions<Db> o, CurrentUser me) : DbContext(o) {
         b.Entity<Lift>().HasQueryFilter(x => x.UserId == UserId);
         b.Entity<Supplement>().HasQueryFilter(x => x.UserId == UserId);
         b.Entity<RoutineExercise>().HasQueryFilter(x => x.UserId == UserId);
+        b.Entity<SavedFood>().HasQueryFilter(x => x.UserId == UserId);
     }
     public override Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
         foreach (var e in ChangeTracker.Entries<IOwned>().Where(e => e.State == EntityState.Added)) e.Entity.UserId = UserId;
         return base.SaveChangesAsync(ct);
-    } public DbSet<Meal> Meals => Set<Meal>(); public DbSet<Supplement> Supplements => Set<Supplement>(); public DbSet<Log> Logs => Set<Log>(); public DbSet<Lift> Lifts => Set<Lift>(); public DbSet<RoutineExercise> Routines => Set<RoutineExercise>(); }
+    } public DbSet<Meal> Meals => Set<Meal>(); public DbSet<Supplement> Supplements => Set<Supplement>(); public DbSet<Log> Logs => Set<Log>(); public DbSet<Lift> Lifts => Set<Lift>(); public DbSet<RoutineExercise> Routines => Set<RoutineExercise>(); public DbSet<SavedFood> SavedFoods => Set<SavedFood>(); }
+class SavedFood : IOwned { public int Id { get; set; } public int UserId { get; set; } public string Name { get; set; } = ""; public double Calories { get; set; } public double Protein { get; set; } public double Carbs { get; set; } public double Fat { get; set; } public double Fiber { get; set; } public double Sodium { get; set; } public double Iron { get; set; } public double Calcium { get; set; } public double VitaminC { get; set; } public double Potassium { get; set; } }
 class RoutineExercise : IOwned { public int Id { get; set; } public int UserId { get; set; } public string Split { get; set; } = ""; public string Exercise { get; set; } = ""; public double Weight { get; set; } public int Sets { get; set; } public int Reps { get; set; } }
 class Lift : IOwned { public int UserId { get; set; } public int Id { get; set; } public DateOnly Date { get; set; } public string Split { get; set; } = ""; public string Exercise { get; set; } = ""; public double Weight { get; set; } public int Sets { get; set; } public int Reps { get; set; } }
 class Log : IOwned { public int UserId { get; set; } public int Id { get; set; } public DateOnly Date { get; set; } public string Kind { get; set; } = ""; public double Value { get; set; } }

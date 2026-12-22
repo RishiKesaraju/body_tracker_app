@@ -1,12 +1,13 @@
 namespace MealLens.Mobile;
 
-public class AddPage : ContentView
+public class AddPage : ContentView, IShown
 {
     readonly Picker mode = new() { ItemsSource = new[] { "Food photo", "Nutrition label" }, SelectedIndex = 0 };
     readonly Image photo = new() { HeightRequest = 260, Aspect = Aspect.AspectFill, IsVisible = false };
     readonly ActivityIndicator busy = new();
     readonly Label status = new() { TextColor = Colors.Gray };
     readonly VerticalStackLayout card = new() { Spacing = 10, IsVisible = false };
+    readonly VerticalStackLayout myFoodsBox = new() { Spacing = 6 };
 
     public AddPage()
     {
@@ -23,7 +24,7 @@ public class AddPage : ContentView
             Content = new VerticalStackLayout
             {
                 Padding = new Thickness(20, 20, 20, 110), Spacing = 14,
-                Children = { new Label { Text = "Add a meal", FontSize = 30, FontFamily = "BricolageDisplay" }, mode, take, pick, search, results, Ui.Pill("Enter manually", ToggleManual), manualForm, photo, busy, status, card }
+                Children = { new Label { Text = "Add a meal", FontSize = 30, FontFamily = "BricolageDisplay" }, myFoodsBox, mode, take, pick, search, results, Ui.Pill("Enter manually", ToggleManual), manualForm, photo, busy, status, card }
             }
         };
     }
@@ -42,6 +43,33 @@ public class AddPage : ContentView
         var cts = typing = new CancellationTokenSource();
         try { await Task.Delay(400, cts.Token); await SearchAsync(text ?? ""); }
         catch (OperationCanceledException) { }
+    }
+
+    public Task Shown() => LoadMyFoodsAsync();
+
+    async Task LoadMyFoodsAsync()
+    {
+        try
+        {
+            var saved = await Api.MyFoodsAsync();
+            myFoodsBox.Children.Clear();
+            myFoodsBox.Add(Ui.Heading("My foods (tap to add)"));
+            if (saved.Count == 0) myFoodsBox.Add(new Label { Text = "Nothing saved yet. Save a food below, then add it with one tap.", TextColor = Colors.Gray });
+            foreach (var item in saved)
+            {
+                var food = item;
+                var row = new Grid { ColumnSpacing = 6, ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+                row.Add(Ui.Pill($"+ {food.Name} · {food.Calories:N0} kcal", async () =>
+                {
+                    await Api.AddMyFoodAsync(food.Id);
+                    HapticFeedback.Default.Perform(HapticFeedbackType.Click);
+                    status.Text = $"Added {food.Name} (+{food.Calories:N0} kcal)";
+                }, true), 0);
+                row.Add(Ui.Pill("✕", async () => { await Api.DeleteMyFoodAsync(food.Id); await LoadMyFoodsAsync(); }), 1);
+                myFoodsBox.Add(row);
+            }
+        }
+        catch { status.Text = "Can't reach the server."; }
     }
 
     async Task SearchAsync(string q)
@@ -81,7 +109,17 @@ public class AddPage : ContentView
                     manualForm.IsVisible = false;
                 }
                 catch { status.Text = "Can't reach the server."; }
-            }, true) }
+            }, true), Ui.Pill("Save to My foods", async () =>
+            {
+                if (string.IsNullOrWhiteSpace(name.Text)) { status.Text = "Add a name."; return; }
+                try
+                {
+                    await Api.SaveMyFoodAsync(new { name = name.Text.Trim(), calories = N(kcal), protein = N(pro), carbs = N(carb), fat = N(fat) });
+                    status.Text = $"Saved {name.Text.Trim()} to My foods.";
+                    await LoadMyFoodsAsync();
+                }
+                catch { status.Text = "Can't reach the server."; }
+            }) }
         };
     }
 
@@ -145,6 +183,16 @@ public class AddPage : ContentView
         card.Add(slider);
         card.Add(detail);
         card.Add(add);
+        card.Add(Ui.Pill("Save to My foods", async () =>
+        {
+            try
+            {
+                await Api.SaveMyFoodAsync(new { name = r.Name, calories = r.Calories * portion, protein = r.Protein * portion, carbs = r.Carbs * portion, fat = r.Fat * portion, fiber = r.Fiber * portion, sodium = r.Sodium * portion, iron = r.Iron * portion, calcium = r.Calcium * portion, vitaminC = r.VitaminC * portion, potassium = r.Potassium * portion });
+                status.Text = $"Saved {r.Name} to My foods.";
+                await LoadMyFoodsAsync();
+            }
+            catch { status.Text = "Can't reach the server."; }
+        }));
         card.Opacity = 0;
         card.TranslationY = 40;
         card.IsVisible = true;
