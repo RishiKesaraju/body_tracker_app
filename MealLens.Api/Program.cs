@@ -8,10 +8,12 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
-var sqlServer = builder.Configuration["Db"] is null ? builder.Configuration["SqlServer"] : null;
+var postgres = builder.Configuration["Postgres"];
+var sqlServer = builder.Configuration["Db"] is null && postgres is null ? builder.Configuration["SqlServer"] : null;
 builder.Services.AddDbContext<Db>(o =>
 {
-    if (sqlServer is not null) o.UseSqlServer(sqlServer);
+    if (postgres is not null) o.UseNpgsql(postgres);
+    else if (sqlServer is not null) o.UseSqlServer(sqlServer);
     else o.UseSqlite(builder.Configuration["Db"] ?? "Data Source=meallens.db");
 });
 builder.Services.AddHttpClient();
@@ -34,7 +36,7 @@ app.UseForwardedHeaders();
 using (var scope = app.Services.CreateScope())
 {
     var database = scope.ServiceProvider.GetRequiredService<Db>().Database;
-    if (database.IsSqlite()) database.EnsureCreated();
+    if (!database.IsSqlServer()) database.EnsureCreated();
     if (database.IsSqlite())
     {
     database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS Lifts (Id INTEGER PRIMARY KEY AUTOINCREMENT, Date TEXT NOT NULL, Split TEXT NOT NULL, Exercise TEXT NOT NULL, Weight REAL NOT NULL, Sets INTEGER NOT NULL, Reps INTEGER NOT NULL)");
@@ -68,6 +70,7 @@ app.Use(async (ctx, next) =>
 
 app.UseRateLimiter();
 
+app.MapGet("/healthz", () => "ok");
 app.MapPost("/api/auth/register", async (Creds c, Db db) =>
 {
     var email = c.Email.Trim().ToLowerInvariant();
