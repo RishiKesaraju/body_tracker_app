@@ -10,7 +10,7 @@ public class GymPage : ContentView, IShown
     readonly Label note = new() { TextColor = Colors.Gray };
     readonly VerticalStackLayout today = new() { Spacing = 8 }, progress = new() { Spacing = 8 };
     static string Unit => Goals.Load()?.WUnit ?? "lb";
-    static double Max(Lift l) => l.Weight * (1 + l.Reps / 30.0);
+    static double Max(Lift l) => l.Weight;
     static string Show(double lb) => (Unit == "kg" ? lb / 2.20462 : lb).ToString("N0");
 
     public GymPage()
@@ -41,7 +41,7 @@ public class GymPage : ContentView, IShown
         {
             var before = (await Api.LiftsAsync()).Where(l => l.Exercise == name).Select(Max).DefaultIfEmpty(0).Max();
             await Api.AddLiftAsync(new { date = Api.Day, split = Splits[split.SelectedIndex], exercise = name, weight = lb, sets = s, reps = r });
-            note.Text = before > 0 && lb * (1 + r / 30.0) > before ? $"New best on {name}!" : "Logged.";
+            note.Text = before > 0 && lb > before ? $"New best on {name}!" : "Logged.";
             HapticFeedback.Default.Perform(HapticFeedbackType.Click);
             await RefreshAsync();
         }
@@ -71,7 +71,7 @@ public class GymPage : ContentView, IShown
             foreach (var g in all.GroupBy(l => l.Exercise))
             {
                 var best = g.GroupBy(l => l.Date).OrderBy(d => d.Key).Select(d => d.Max(Max)).ToList();
-                progress.Add(Ui.Card(new Label { Text = $"{g.Key}: est. max {Show(best[^1])} {Unit} ({(best[^1] / best[0] - 1) * 100:+0;-0;0}% since first log)" }, 16));
+                progress.Add(Ui.Card(new Label { Text = $"{g.Key}: top weight {Show(best[^1])} {Unit} ({(best[^1] / best[0] - 1) * 100:+0;-0;0}% since first log)" }, 16));
             }
         }
         catch { note.Text = "Can't reach the server."; }

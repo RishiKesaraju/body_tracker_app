@@ -40,7 +40,7 @@ const plans: Record<string, string[]> = {
   <ul>@for (l of today(); track l.id) { <li><span>{{ l.exercise }}<small>{{ l.sets }} × {{ l.reps }} at {{ show(l.weight) }} {{ unit }}</small></span><button (click)="remove(l.id)" aria-label="Delete">✕</button></li> }</ul>
   <section class="card"><h2>Strength progress</h2>
     @for (p of progress(); track p.name) {
-      <div><b>{{ p.name }}</b> <small>Est. max {{ show(p.latest) }} {{ unit }} · {{ p.change >= 0 ? '+' : '' }}{{ p.change }}% since first log</small>
+      <div><b>{{ p.name }}</b> <small>Top weight {{ show(p.latest) }} {{ unit }} · {{ p.change >= 0 ? '+' : '' }}{{ p.change }}% since first log</small>
         <div class="trend">@for (h of p.bars; track $index) { <i [style.height.%]="h"></i> }</div></div>
     } @empty { <p class="muted">Log a lift to start your chart.</p> }
   </section>`
@@ -58,7 +58,7 @@ export class Gym implements OnChanges {
   note = signal('');
   unit = loadProfile()?.wUnit ?? 'lb';
   show = (lb: number) => Math.round(this.unit === 'kg' ? lb / 2.20462 : lb);
-  max = (l: Lift) => l.weight * (1 + l.reps / 30);
+  max = (l: Lift) => l.weight;
   today = computed(() => this.lifts().filter(l => l.date === this.day()));
 
   progress = computed(() => [...new Set(this.lifts().map(l => l.exercise))].map(name => {
