@@ -2,7 +2,7 @@ import { ChangeDetectorRef, Component, computed, inject, signal } from '@angular
 import { DecimalPipe } from '@angular/common';
 import { bootstrapApplication } from '@angular/platform-browser';
 
-import { Insights, Food, api, post, shift } from './insights';
+import { Insights, Food, api, post, put, shift } from './insights';
 import { Me } from './me';
 import { Gym } from './gym';
 import { Calendar } from './calendar';
@@ -16,18 +16,33 @@ import { loadProfile, targets } from './goals';
   @if (!signedIn()) {
     <main class="auth"><header>MealLens</header>
       <form class="card" (submit)="authenticate($event)">
-        <h2>{{ authMode() === 'login' ? 'Sign in' : 'Create account' }}</h2>
-        <label>Email <input name="email" type="email" autocomplete="email" required></label>
-        <label>Password <input name="password" type="password" minlength="8" autocomplete="current-password" required></label>
-        <button class="add">{{ authMode() === 'login' ? 'Sign in' : 'Create account' }}</button>
-        <button type="button" (click)="authMode.set(authMode() === 'login' ? 'register' : 'login')">{{ authMode() === 'login' ? 'New here? Create an account' : 'Have an account? Sign in' }}</button>
+        <h2>{{ titles[authMode()] }}</h2>
+        @if (notice()) { <p class="muted">{{ notice() }}</p> }
+        @if (authMode() === 'register') {
+          <label>First name <input name="firstName" autocomplete="given-name" maxlength="60" required></label>
+          <label>Last name <input name="lastName" autocomplete="family-name" maxlength="60"></label>
+        }
+        @if (authMode() !== 'reset') { <label>Email <input name="email" type="email" autocomplete="email" required></label> }
+        @if (authMode() !== 'forgot') {
+          <label>{{ authMode() === 'reset' ? 'New password' : 'Password' }} <input name="password" type="password" minlength="8" [attr.autocomplete]="authMode() === 'login' ? 'current-password' : 'new-password'" required></label>
+        }
+        @if (authMode() === 'register' || authMode() === 'reset') {
+          <label>Confirm password <input name="confirm" type="password" minlength="8" autocomplete="new-password" required></label>
+        }
+        <button class="add">{{ actions[authMode()] }}</button>
+        @if (authMode() === 'login') {
+          <button type="button" (click)="go('forgot')">Forgot password?</button>
+          <button type="button" (click)="go('register')">New here? Create an account</button>
+        } @else {
+          <button type="button" (click)="go('login')">Back to sign in</button>
+        }
       </form>
       @if (error()) { <p role="alert">{{ error() }}</p> }
     </main>
   } @else {
   <main>
     @if (tab() === 'home') {
-      <header>MealLens @if (streak()) { <small>🔥 {{ streak() }} day streak</small> } <button class="out" (click)="signOut()">Sign out</button></header>
+      <header>MealLens @if (streak()) { <small>🔥 {{ streak() }} day streak</small> } @if (me()?.firstName) { <small>Hi {{ me().firstName }}</small> } <button class="out" (click)="signOut()">Sign out</button></header>
       <nav class="strip">@for (d of days; track d) {
         <button [class.on]="d === day()" (click)="pick(d)">{{ weekday(d) }}<b>{{ d.slice(8) }}</b></button>
       }</nav>
@@ -66,7 +81,7 @@ import { loadProfile, targets } from './goals';
       <h2>My foods</h2>
       <div class="foods">
         @for (f of myFoods(); track f.id) {
-          <span class="food"><button (click)="addMyFood(f)"><b>{{ f.name }}</b><small>{{ f.calories | number:'1.0-0' }} kcal · P {{ f.protein | number:'1.0-0' }} C {{ f.carbs | number:'1.0-0' }} F {{ f.fat | number:'1.0-0' }}</small></button><button class="x" (click)="removeMyFood(f)" aria-label="Delete saved food">✕</button></span>
+          <span class="food"><button (click)="addMyFood(f)"><b>{{ f.name }}</b><small>{{ f.calories | number:'1.0-0' }} kcal · P {{ f.protein | number:'1.0-0' }} C {{ f.carbs | number:'1.0-0' }} F {{ f.fat | number:'1.0-0' }}</small></button><button class="x" (click)="editMyFood(f)" aria-label="Edit saved food">✎</button><button class="x" (click)="removeMyFood(f)" aria-label="Delete saved food">✕</button></span>
         } @empty { <p class="muted">Nothing saved yet. Save a food below, then add it with one tap.</p> }
       </div>
       @if (toast()) { <p class="toast">{{ toast() }}</p> }
@@ -78,11 +93,11 @@ import { loadProfile, targets } from './goals';
       @for (p of found(); track $index) { <button class="hit" (click)="pickFood(p)"><b>{{ p.name }}</b><small>{{ p.serving }} · {{ p.calories | number:'1.0-0' }} kcal · P {{ p.protein | number:'1.0-0' }} C {{ p.carbs | number:'1.0-0' }} F {{ p.fat | number:'1.0-0' }}</small></button> }
       @if (draft(); as d) {
         <form #mf class="card" (submit)="saveDraft($event)">
-          <h2>{{ d.id ? 'Edit meal' : 'New meal' }}</h2>
+          <h2>{{ draftKind() === 'food' ? 'Edit saved food' : d.id ? 'Edit meal' : 'New meal' }}</h2>
           <label>Name <input name="name" required [value]="d.name"></label>
           @for (k of fields; track k) { <label>{{ labels[k] }} <input [name]="k" type="number" min="0" step="any" [value]="d[k]"></label> }
-          <button class="add">{{ d.id ? 'Save changes' : 'Add to today' }}</button>
-          <button type="button" (click)="saveDraftFood(mf)">Save to My foods</button>
+          <button class="add">{{ draftKind() === 'food' ? 'Save food' : d.id ? 'Save changes' : 'Add to today' }}</button>
+          @if (draftKind() === 'meal') { <button type="button" (click)="saveDraftFood(mf)">Save to My foods</button> }
           <button type="button" (click)="draft.set(null)">Cancel</button>
         </form>
       }
@@ -173,28 +188,71 @@ class App {
     return this.run(() => this.lookup(code));
   }
 
-  signedIn = signal(!!localStorage.getItem('token'));
-  authMode = signal('login');
+  resetToken = new URLSearchParams(location.search).get('reset') ?? '';
+  signedIn = signal(!!localStorage.getItem('token') && !this.resetToken);
+  authMode = signal(this.resetToken ? 'reset' : 'login');
+  notice = signal('');
+  me = signal<any>(null);
+  titles: Record<string, string> = { login: 'Sign in', register: 'Create account', forgot: 'Forgot password', reset: 'Choose a new password' };
+  actions: Record<string, string> = { login: 'Sign in', register: 'Create account', forgot: 'Email me a reset link', reset: 'Update password' };
 
   constructor() {
     addEventListener('signedout', () => this.signedIn.set(false));
-    if (this.signedIn()) this.load();
+    addEventListener('profilechanged', () => this.syncProfile());
+    if (this.signedIn()) { this.load(); this.syncProfile(); }
+  }
+
+  go(mode: string) {
+    this.error.set('');
+    this.notice.set('');
+    this.authMode.set(mode);
   }
 
   async authenticate(e: Event) {
     e.preventDefault();
-    const f = new FormData(e.target as HTMLFormElement);
+    const f = new FormData(e.target as HTMLFormElement), mode = this.authMode();
+    const text = (k: string) => String(f.get(k) ?? '').trim();
+    this.error.set('');
     try {
-      const r = await post('/api/auth/' + (this.authMode() === 'login' ? 'login' : 'register'), { email: f.get('email'), password: f.get('password') });
+      if ((mode === 'register' || mode === 'reset') && f.get('password') !== f.get('confirm')) { this.error.set("Passwords don't match."); return; }
+      if (mode === 'forgot') {
+        await post('/api/auth/forgot', { email: text('email') });
+        this.notice.set('If that email has an account, a reset link is on its way. It works for one hour.');
+        return;
+      }
+      if (mode === 'reset') {
+        await post('/api/auth/reset', { token: this.resetToken, password: f.get('password') });
+        history.replaceState(null, '', '/');
+        this.resetToken = '';
+        this.go('login');
+        this.notice.set('Password updated. Sign in with your new password.');
+        return;
+      }
+      const r = await post('/api/auth/' + (mode === 'login' ? 'login' : 'register'), mode === 'login'
+        ? { email: text('email'), password: f.get('password') }
+        : { email: text('email'), password: f.get('password'), firstName: text('firstName'), lastName: text('lastName') });
       localStorage.setItem('token', r.token);
-      this.error.set('');
       this.signedIn.set(true);
       this.load();
-    } catch (err: any) { this.error.set(err?.detail || 'Could not sign in. Is the API running?'); }
+      this.syncProfile();
+    } catch (err: any) { this.error.set(err?.detail || 'Could not reach the server. Try again in a minute.'); }
+  }
+
+  async syncProfile() {
+    try {
+      const r = await this.api('/api/profile');
+      this.me.set(r);
+      const local = localStorage.getItem('profile');
+      if (r.data) { localStorage.setItem('profile', r.data); this.profile.set(JSON.parse(r.data)); }
+      else if (local) await put('/api/profile', { data: local });
+    } catch { /* offline or signed out */ }
   }
 
   signOut() {
     localStorage.removeItem('token');
+    localStorage.removeItem('profile');
+    this.profile.set(null);
+    this.me.set(null);
     this.signedIn.set(false);
   }
 
@@ -246,7 +304,7 @@ class App {
     this.result.set(null);
     this.busy.set(true);
     const body = new FormData();
-    body.append('image', file);
+    body.append('image', await shrink(file), 'photo.jpg');
     await this.run(async () => {
       if (this.mode() === 'barcode') {
         const { BrowserMultiFormatReader } = await import('@zxing/browser');
@@ -304,6 +362,7 @@ class App {
   streak = signal(0);
   found = signal<any[]>([]);
   draft = signal<Food | null>(null);
+  draftKind = signal('meal');
   fields = ['calories', 'protein', 'carbs', 'fat', 'fiber', 'sodium', 'potassium', 'calcium', 'iron', 'vitaminC'] as const;
   labels: Record<string, string> = { calories: 'Calories', protein: 'Protein (g)', carbs: 'Carbs (g)', fat: 'Fat (g)', fiber: 'Fiber (g)', sodium: 'Sodium (mg)', potassium: 'Potassium (mg)', calcium: 'Calcium (mg)', iron: 'Iron (mg)', vitaminC: 'Vitamin C (mg)' };
   myFoods = signal<any[]>([]);
@@ -315,6 +374,7 @@ class App {
   }
 
   edit(m: Food) {
+    this.draftKind.set('meal');
     this.draft.set(m);
     this.show('scan');
   }
@@ -351,6 +411,16 @@ class App {
     const d = this.draft()!, data = new FormData(e.target as HTMLFormElement);
     const meal: any = { ...d, date: this.day(), name: data.get('name') };
     for (const k of this.fields) meal[k] = +data.get(k)! || 0;
+    if (this.draftKind() === 'food') {
+      const food: any = { name: String(data.get('name') ?? '').trim() };
+      for (const k of this.fields) food[k] = +data.get(k)! || 0;
+      return this.run(async () => {
+        await this.send('/api/myfoods/' + d.id, 'PUT', food);
+        this.draft.set(null);
+        await this.load();
+        this.say(`Updated ${food.name}`);
+      });
+    }
     return this.run(async () => {
       await this.send(d.id ? '/api/meals/' + d.id : '/api/meals', d.id ? 'PUT' : 'POST', meal);
       this.draft.set(null);
@@ -369,6 +439,12 @@ class App {
   private say(text: string) {
     this.toast.set(text);
     setTimeout(() => this.toast.set(''), 3000);
+  }
+
+  editMyFood(f: any) {
+    this.draftKind.set('food');
+    this.draft.set({ ...f });
+    scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   addMyFood(f: any) {
@@ -413,3 +489,15 @@ class App {
 }
 
 bootstrapApplication(App);
+
+async function shrink(file: File): Promise<Blob> {
+  try {
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((ok, fail) => canvas.toBlob(b => (b ? ok(b) : fail()), 'image/jpeg', 0.85));
+  } catch { return file; }
+}

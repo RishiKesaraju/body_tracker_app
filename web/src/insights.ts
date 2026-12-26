@@ -12,6 +12,7 @@ export async function api(url: string, init: RequestInit = {}) {
   return res.status === 204 ? null : res.json();
 }
 export const post = (url: string, body?: object) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+export const put = (url: string, body: object) => api(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 export const shift = (day: string, n: number) => {
   const d = new Date(day + 'T12:00');
   d.setDate(d.getDate() + n);

@@ -96,6 +96,28 @@ CREATE TABLE dbo.SavedFoods (    -- "My foods": saved foods and drinks you can a
 );
 GO
 
+IF COL_LENGTH('dbo.Users', 'FirstName') IS NULL ALTER TABLE dbo.Users ADD FirstName nvarchar(60) NOT NULL CONSTRAINT DF_Users_FirstName DEFAULT '';
+GO
+IF COL_LENGTH('dbo.Users', 'LastName') IS NULL ALTER TABLE dbo.Users ADD LastName nvarchar(60) NOT NULL CONSTRAINT DF_Users_LastName DEFAULT '';
+GO
+IF OBJECT_ID(N'dbo.PasswordResets', N'U') IS NULL
+CREATE TABLE dbo.PasswordResets (
+    Id        int IDENTITY(1,1) NOT NULL CONSTRAINT PK_PasswordResets PRIMARY KEY,
+    UserId    int NOT NULL CONSTRAINT FK_PasswordResets_Users REFERENCES dbo.Users(Id) ON DELETE CASCADE,
+    TokenHash nvarchar(64) NOT NULL,
+    Expires   datetime2 NOT NULL,
+    Used      bit NOT NULL DEFAULT 0,
+    INDEX IX_PasswordResets_Token (TokenHash)
+);
+GO
+IF OBJECT_ID(N'dbo.Profiles', N'U') IS NULL
+CREATE TABLE dbo.Profiles (      -- synced body metrics (JSON)
+    Id     int IDENTITY(1,1) NOT NULL CONSTRAINT PK_Profiles PRIMARY KEY,
+    UserId int NOT NULL CONSTRAINT FK_Profiles_Users REFERENCES dbo.Users(Id) ON DELETE CASCADE,
+    Data   nvarchar(max) NOT NULL
+);
+GO
+
 -- Handy checks (run after you have used the app):
 -- SELECT u.Email, COUNT(m.Id) AS Meals FROM dbo.Users u LEFT JOIN dbo.Meals m ON m.UserId = u.Id GROUP BY u.Email;
 -- SELECT TOP 20 * FROM dbo.Lifts ORDER BY [Date] DESC;

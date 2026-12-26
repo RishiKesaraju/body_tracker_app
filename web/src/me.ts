@@ -1,10 +1,19 @@
-import { Component, output, signal } from '@angular/core';
-import { api, post, shift } from './insights';
+import { Component, OnInit, output, signal } from '@angular/core';
+import { api, post, put, shift } from './insights';
 import { Profile, loadProfile, targets } from './goals';
 
 @Component({
   selector: 'app-me',
   template: `
+  @if (account(); as a) {
+    <form class="card" (submit)="saveName($event)">
+      <h2>Account</h2>
+      <p class="muted">{{ a.email }}</p>
+      <label>First name <input name="firstName" maxlength="60" [value]="a.firstName"></label>
+      <label>Last name <input name="lastName" maxlength="60" [value]="a.lastName"></label>
+      <button class="add">Save name</button>
+    </form>
+  }
   <form class="card" (submit)="save($event)">
     <h2>My body</h2>
     <label>Weight <span class="row"><input name="weight" type="number" step="any" min="60" max="600" required [value]="p?.weight ?? ''">
@@ -21,12 +30,24 @@ import { Profile, loadProfile, targets } from './goals';
   </form>
   <button class="danger" type="button" (click)="deleteAccount()">Delete my account</button>`
 })
-export class Me {
+export class Me implements OnInit {
   saved = output<Profile>();
   levels = [[1.2, 'Sedentary (desk job, no exercise)'], [1.375, 'Light (1-3 workouts a week)'], [1.55, 'Moderate (3-5 workouts a week)'], [1.725, 'Very active (6-7 workouts a week)']] as const;
   aims = [[-250, 'Lose slowly (about 0.5 lb a week)'], [0, 'Maintain'], [250, 'Build muscle (about 0.5 lb a week)']] as const;
   p = loadProfile();
   result = signal(this.p ? targets(this.p) : null);
+  account = signal<any>(null);
+
+  ngOnInit() { api('/api/profile').then(r => this.account.set(r)).catch(() => {}); }
+
+  async saveName(e: Event) {
+    e.preventDefault();
+    const f = new FormData(e.target as HTMLFormElement);
+    const firstName = String(f.get('firstName') ?? '').trim(), lastName = String(f.get('lastName') ?? '').trim();
+    await put('/api/profile', { firstName, lastName });
+    this.account.update(a => ({ ...a, firstName, lastName }));
+    dispatchEvent(new Event('profilechanged'));
+  }
 
   async deleteAccount() {
     if (!confirm('Delete your account and all your data? This cannot be undone.')) return;
@@ -41,6 +62,7 @@ export class Me {
     const f = new FormData(e.target as HTMLFormElement), n = (k: string) => +f.get(k)!;
     const p: Profile = { weight: n('weight'), wUnit: String(f.get('wUnit')), height: n('height'), hUnit: String(f.get('hUnit')), age: n('age'), sex: n('sex'), activity: n('activity'), aim: n('aim') };
     localStorage.setItem('profile', JSON.stringify(p));
+    put('/api/profile', { data: JSON.stringify(p) }).catch(() => {});
     this.p = p;
     this.result.set(targets(p));
     this.saved.emit(p);
