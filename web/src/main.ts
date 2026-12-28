@@ -31,10 +31,10 @@ import { loadProfile, targets } from './goals';
         }
         <button class="add">{{ actions[authMode()] }}</button>
         @if (authMode() === 'login') {
-          <button type="button" (click)="go('forgot')">Forgot password?</button>
-          <button type="button" (click)="go('register')">New here? Create an account</button>
+          <button type="button" (click)="showAuth('forgot')">Forgot password?</button>
+          <button type="button" (click)="showAuth('register')">New here? Create an account</button>
         } @else {
-          <button type="button" (click)="go('login')">Back to sign in</button>
+          <button type="button" (click)="showAuth('login')">Back to sign in</button>
         }
       </form>
       @if (error()) { <p role="alert">{{ error() }}</p> }
@@ -202,7 +202,7 @@ class App {
     if (this.signedIn()) { this.load(); this.syncProfile(); }
   }
 
-  go(mode: string) {
+  showAuth(mode: string) {
     this.error.set('');
     this.notice.set('');
     this.authMode.set(mode);
@@ -224,7 +224,7 @@ class App {
         await post('/api/auth/reset', { token: this.resetToken, password: f.get('password') });
         history.replaceState(null, '', '/');
         this.resetToken = '';
-        this.go('login');
+        this.showAuth('login');
         this.notice.set('Password updated. Sign in with your new password.');
         return;
       }
@@ -444,6 +444,7 @@ class App {
   editMyFood(f: any) {
     this.draftKind.set('food');
     this.draft.set({ ...f });
+    this.show('scan');
     scrollTo({ top: 0, behavior: 'smooth' });
   }
 
